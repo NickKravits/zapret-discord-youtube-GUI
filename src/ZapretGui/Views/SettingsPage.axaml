@@ -97,14 +97,25 @@
         </ui:SettingsExpander.Footer>
       </ui:SettingsExpander>
 
-      <ui:SettingsExpander Header="nfqws (Linux)" Description="{Binding NfqwsStatus}" IconSource="Code" IsVisible="{Binding IsLinux}">
-        <ui:SettingsExpander.Footer>
-          <Button Classes="accent" Content="Скачать nfqws" Command="{Binding DownloadNfqwsCommand}" />
-        </ui:SettingsExpander.Footer>
-        <ui:SettingsExpanderItem Content="Путь к nfqws" Description="Пусто — искать автоматически">
+      <ui:SettingsExpander Header="YouTube WS" IsVisible="{Binding IsZapret2}">
+        <ui:SettingsExpanderItem Content="Режим" Description="Управляет загрузкой видео YouTube">
           <ui:SettingsExpanderItem.Footer>
             <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBox Text="{Binding NfqwsPath}" Width="300" Watermark="/opt/zapret/nfq/nfqws" />
+              <ComboBox ItemsSource="{Binding YoutubeWsModes}" SelectedItem="{Binding YoutubeWsMode}" />
+              <Button Content="Сохранить" Command="{Binding SaveYoutubeWsCommand}" />
+            </StackPanel>
+          </ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+      </ui:SettingsExpander>
+
+      <ui:SettingsExpander Header="{Binding NfqwsName}" Description="{Binding NfqwsStatus}" IconSource="Code" IsVisible="{Binding IsLinux}">
+        <ui:SettingsExpander.Footer>
+          <Button Classes="accent" Content="Скачать" Command="{Binding DownloadNfqwsCommand}" />
+        </ui:SettingsExpander.Footer>
+        <ui:SettingsExpanderItem Content="Путь к исполняемому файлу" Description="Пусто — искать автоматически">
+          <ui:SettingsExpanderItem.Footer>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding NfqwsPath}" Width="300" />
               <Button Content="Сохранить" Command="{Binding SaveNfqwsPathCommand}" />
             </StackPanel>
           </ui:SettingsExpanderItem.Footer>

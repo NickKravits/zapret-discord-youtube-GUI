@@ -6,14 +6,14 @@
 
 ## Возможности
 
-- **Стратегии** — список всех `general*.bat`, включение и выключение в один клик, просмотр аргументов `winws.exe`.
+- **Стратегии** — список всех `general*.bat`, включение и выключение в один клик, просмотр аргументов `winws` / `winws2`.
 - **Автозапуск обхода** — служба `zapret`, совместимая с `service.bat`: стратегия работает с момента загрузки Windows, даже если приложение не открыто. На Linux — служба systemd `zapret-gui`.
 - **Автозапуск приложения** — при входе в систему, без запроса UAC, сразу в трей.
 - **Comss DNS** — подключение [Comss.one DNS](https://www.comss.ru/page.php?id=7315) в один клик: обычный DNS или DNS-over-HTTPS (Windows 11). Отключение возвращает автоматический DNS.
 - **Тест стратегий** — стратегии запускаются по очереди и проверяются на Discord, YouTube, Google и Cloudflare (HTTP/1.1, TLS 1.2, TLS 1.3, ping). Лучшая включается одной кнопкой.
 - **Списки доменов и IP** — быстрое добавление доменов, ссылок, IP-адресов и подсетей (тип определяется автоматически), поиск и удаление в любом списке.
-- **Консоль** — журнал работы `winws`/`nfqws` и всех действий приложения.
-- **Параметры** — Game Filter, режим IPSet, обновление списка IPSet и файлов zapret, диагностика, тема оформления.
+- **Консоль** — журнал работы ядра Zapret и всех действий приложения.
+- **Параметры** — Game Filter, YouTube WS, режим IPSet, обновление списка IPSet и файлов zapret, диагностика, тема оформления.
 
 ## Windows
 
@@ -48,7 +48,7 @@ Windows 10 или 11, x64, права администратора.
 
 ## Linux
 
-Поддержка экспериментальная. Вместо `winws` используется `nfqws` из bol-van/zapret, перехват трафика — через nftables.
+Поддержка экспериментальная. Для Flowseal 2.x используется `nfqws2` из bol-van/zapret2, для Flowseal 1.x — `nfqws` из bol-van/zapret, перехват трафика — через nftables.
 
 ### Требования
 
@@ -86,6 +86,32 @@ cd ZapretGUI-<версия>-linux-x64 && ./install.sh
 
 Приложение появится в меню как **Zapret GUI**, из терминала запускается командой `zapret-gui`. Можно запускать и без установки: `./ZapretGUI` из распакованной папки.
 
+То же одной командой, без ручного скачивания:
+
+```bash
+curl -L https://github.com/NickKravits/zapret-discord-youtube-GUI/releases/download/v1.1.0/ZapretGUI-1.1.0-linux-x64.tar.gz | tar -xz && ./ZapretGUI-1.1.0-linux-x64/install.sh
+```
+
+### Установка через git
+
+Сборка из исходников, нужны `git` и [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (Debian/Ubuntu: `sudo apt install git dotnet-sdk-8.0`, Fedora: `sudo dnf install git dotnet-sdk-8.0`, Arch: `sudo pacman -S git dotnet-sdk-8.0`).
+
+```bash
+git clone https://github.com/NickKravits/zapret-discord-youtube-GUI.git
+```
+
+```bash
+cd zapret-discord-youtube-GUI && ./build.sh && ./dist/linux-x64/install.sh
+```
+
+Файлы zapret при первом запуске приложение предложит скачать само.
+
+Обновление:
+
+```bash
+cd zapret-discord-youtube-GUI && git pull && ./build.sh && ./dist/linux-x64/install.sh
+```
+
 ### Первый запуск
 
 1. Откройте **«Параметры» → «nfqws (Linux)»** и нажмите **«Скачать nfqws»** (или укажите путь к уже установленному `nfqws`).
@@ -94,7 +120,7 @@ cd ZapretGUI-<версия>-linux-x64 && ./install.sh
 Где что хранится:
 
 - настройки и файлы zapret — `~/.local/share/zapret-gui`;
-- рабочая копия для `nfqws` — `/opt/zapret-gui`;
+- рабочая копия ядра — `/opt/zapret-gui`;
 - служба автозапуска — `/etc/systemd/system/zapret-gui.service`;
 - Comss DNS настраивается через systemd-resolved (`/etc/systemd/resolved.conf.d/zapret-gui-comss.conf`).
 

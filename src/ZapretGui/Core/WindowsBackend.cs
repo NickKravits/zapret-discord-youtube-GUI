@@ -16,7 +16,7 @@ public static class WindowsBackend
 
     public static Process StartWinws(ZapretInstall z, IReadOnlyList<string> args)
     {
-        if (!File.Exists(z.WinwsPath)) throw new FileNotFoundException("Не найден winws.exe", z.WinwsPath);
+        if (!File.Exists(z.WinwsPath)) throw new FileNotFoundException($"Не найден {z.WinwsName}", z.WinwsPath);
         var psi = new ProcessStartInfo(z.WinwsPath)
         {
             WorkingDirectory = z.BinDir,
@@ -28,7 +28,7 @@ public static class WindowsBackend
             StandardErrorEncoding = Shell.ConsoleEncoding,
         };
         foreach (var a in args) psi.ArgumentList.Add(a);
-        Log.Command("> winws.exe " + string.Join(' ', args.Select(Shell.QuoteWindowsArg)));
+        Log.Command($"> {z.WinwsName} " + string.Join(' ', args.Select(Shell.QuoteWindowsArg)));
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         p.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Output(e.Data); };
         p.ErrorDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) Log.Warning(e.Data); };
@@ -38,24 +38,27 @@ public static class WindowsBackend
         return p;
     }
 
+    private static Process[] GetWinwsProcesses() =>
+        [.. Process.GetProcessesByName("winws"), .. Process.GetProcessesByName("winws2")];
+
     public static bool AnyWinwsRunning()
     {
-        var list = Process.GetProcessesByName("winws");
+        var list = GetWinwsProcesses();
         foreach (var p in list) p.Dispose();
         return list.Length > 0;
     }
 
     public static void KillAllWinws()
     {
-        foreach (var p in Process.GetProcessesByName("winws"))
+        foreach (var p in GetWinwsProcesses())
         {
             try
             {
                 p.Kill(true);
                 p.WaitForExit(3000);
-                Log.Info($"Остановлен winws.exe (PID {p.Id})");
+                Log.Info($"Остановлен процесс zapret (PID {p.Id})");
             }
-            catch (Exception ex) { Log.Warning($"Не удалось завершить winws.exe (PID {p.Id}): {ex.Message}"); }
+            catch (Exception ex) { Log.Warning($"Не удалось завершить процесс zapret (PID {p.Id}): {ex.Message}"); }
             finally { p.Dispose(); }
         }
     }
@@ -104,14 +107,14 @@ public static class WindowsBackend
 
     public static async Task InstallServiceAsync(ZapretInstall z, Strategy s, IReadOnlyList<string> args)
     {
-        if (!File.Exists(z.WinwsPath)) throw new FileNotFoundException("Не найден winws.exe", z.WinwsPath);
+        if (!File.Exists(z.WinwsPath)) throw new FileNotFoundException($"Не найден {z.WinwsName}", z.WinwsPath);
         await EnsureTcpTimestampsAsync();
         await StopServiceAsync();
-        if (IsServiceInstalled) await Shell.RunAsync("sc.exe", ["delete", ServiceName]);
 
         var binPath = Shell.QuoteWindowsArg(z.WinwsPath) + " " + string.Join(' ', args.Select(Shell.QuoteWindowsArg));
-        var r = await Shell.RunAsync("sc.exe", ["create", ServiceName, "binPath=", binPath, "DisplayName=", "zapret", "start=", "auto"]);
-        if (!r.Ok) throw new InvalidOperationException($"sc create завершился с кодом {r.ExitCode}");
+        var action = IsServiceInstalled ? "config" : "create";
+        var r = await Shell.RunAsync("sc.exe", [action, ServiceName, "binPath=", binPath, "DisplayName=", "zapret", "start=", "auto"]);
+        if (!r.Ok) throw new InvalidOperationException($"sc {action} завершился с кодом {r.ExitCode}");
         await Shell.RunAsync("sc.exe", ["description", ServiceName, "Zapret DPI bypass software"], log: false);
 
         using (var key = Registry.LocalMachine.OpenSubKey(ServiceKey, writable: true))

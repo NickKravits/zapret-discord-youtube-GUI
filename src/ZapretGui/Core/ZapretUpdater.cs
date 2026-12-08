@@ -15,7 +15,7 @@ public static class ZapretUpdater
     [
         "lists/list-general-user.txt", "lists/list-exclude-user.txt", "lists/ipset-exclude-user.txt",
         "lists/ipset-all-user.txt", "lists/ipset-all.txt", "lists/ipset-all.txt.backup",
-        "utils/game_filter.enabled", "utils/targets.txt", "bin/ACTIVE_DISCORD_UDP.bin", "bin/ACTIVE_GAME_UDP.bin",
+        "utils/game_filter.enabled", "utils/youtube_ws.enabled", "utils/targets.txt", "bin/ACTIVE_DISCORD_UDP.bin", "bin/ACTIVE_GAME_UDP.bin",
     ];
 
     public static async Task<string?> GetRemoteVersionAsync()
@@ -52,8 +52,8 @@ public static class ZapretUpdater
 
             var source = Directory.EnumerateDirectories(tmpDir, "bin", SearchOption.AllDirectories)
                              .Select(Path.GetDirectoryName)
-                             .FirstOrDefault(d => d != null && Directory.Exists(Path.Combine(d, "lists")))
-                         ?? throw new InvalidOperationException("В архиве не найдены папки bin и lists");
+                             .FirstOrDefault(d => d != null && new ZapretInstall(d).Exists)
+                         ?? throw new InvalidOperationException("В архиве нет полной установки Zapret");
 
             progress?.Report("Копирование файлов…");
             Directory.CreateDirectory(target.Root);
@@ -85,7 +85,8 @@ public static class ZapretUpdater
             foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
             {
                 var name = a.GetProperty("name").GetString() ?? "";
-                if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                if (name.StartsWith("zapret-discord-youtube-", StringComparison.OrdinalIgnoreCase)
+                    && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
                     return (a.GetProperty("browser_download_url").GetString()!, name);
             }
         }

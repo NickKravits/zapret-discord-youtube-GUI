@@ -59,7 +59,7 @@ public static class Diagnostics
 
         if (!WindowsBackend.AnyWinwsRunning() && WindowsBackend.GetServiceStatus("WinDivert") is ServiceControllerStatus.Running or ServiceControllerStatus.StopPending)
         {
-            Log.Warning("[?] winws.exe не запущен, но служба WinDivert активна. Удаление WinDivert…");
+            Log.Warning("[?] winws/winws2 не запущен, но служба WinDivert активна. Удаление WinDivert…");
             await WindowsBackend.RemoveWinDivertAsync();
         }
 
@@ -87,7 +87,7 @@ public static class Diagnostics
         var resolved = await Shell.RunAsync("/bin/sh", ["-c", "command -v resolvectl"], log: false);
         if (!resolved.Ok) Log.Warning("[?] systemd-resolved не найден — Comss DNS придётся указать в настройках сети вручную");
         var mod = await Shell.RunAsync("/bin/sh", ["-c", "lsmod | grep -q nfnetlink_queue || modinfo nfnetlink_queue >/dev/null 2>&1"], log: false);
-        Check(mod.Ok, "Модуль ядра nfnetlink_queue доступен", "[X] Модуль nfnetlink_queue не найден — nfqws не сможет работать");
+        Check(mod.Ok, "Модуль ядра nfnetlink_queue доступен", "[X] Модуль nfnetlink_queue не найден — nfqws/nfqws2 не сможет работать");
     }
 
     private static void Check(bool ok, string okText, string failText)

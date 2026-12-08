@@ -10,6 +10,7 @@ public sealed class AppSettings
     public bool MinimizeToTray { get; set; } = true;
     public string Theme { get; set; } = "System";
     public string? NfqwsPath { get; set; }
+    public string? Nfqws2Path { get; set; }
     public bool CheckUpdatesOnStart { get; set; } = true;
 
     public string DnsPrimary { get; set; } = "83.220.169.155";

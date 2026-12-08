@@ -21,6 +21,10 @@ public sealed partial class SettingsViewModel(MainViewModel main) : PageViewMode
     [ObservableProperty] private bool _startBypassOnLaunch;
     [ObservableProperty] private bool _minimizeToTray;
     [ObservableProperty] private bool _checkUpdatesOnStart;
+    public IReadOnlyList<string> YoutubeWsModes => YoutubeWsSettings.Modes;
+    [ObservableProperty] private bool _isZapret2;
+    [ObservableProperty] private string _youtubeWsMode = "disabled";
+    [ObservableProperty] private string _nfqwsName = "nfqws2";
     [ObservableProperty] private int _gameFilterIndex;
     [ObservableProperty] private string _gameTcpRange = GameFilterSettings.DefaultRange;
     [ObservableProperty] private string _gameUdpRange = GameFilterSettings.DefaultRange;
@@ -62,11 +66,15 @@ public sealed partial class SettingsViewModel(MainViewModel main) : PageViewMode
         GameTcpRange = gf.TcpRange;
         GameUdpRange = gf.UdpRange;
         IpsetIndex = z.Exists ? (int)z.GetIpsetMode() : 0;
-        NfqwsPath = Settings.NfqwsPath ?? "";
+        IsZapret2 = z.IsZapret2;
+        YoutubeWsMode = IsZapret2 ? YoutubeWsSettings.Load(z.YoutubeWsFile) : "disabled";
+        var useNfqws2 = IsZapret2 || !z.Exists;
+        NfqwsName = LinuxBackend.ExecutableName(useNfqws2);
+        NfqwsPath = (useNfqws2 ? Settings.Nfqws2Path : Settings.NfqwsPath) ?? "";
         if (IsLinux)
         {
-            var found = LinuxBackend.FindNfqws(Settings);
-            NfqwsStatus = found != null ? $"Найден: {found}" : "nfqws не найден — скачайте его или укажите путь";
+            var found = LinuxBackend.FindNfqws(Settings, useNfqws2);
+            NfqwsStatus = found != null ? $"Найден: {found}" : $"{NfqwsName} не найден — скачайте его или укажите путь";
         }
         _syncing = false;
     }
@@ -149,6 +157,18 @@ public sealed partial class SettingsViewModel(MainViewModel main) : PageViewMode
             await Controller.RestartAsync();
         }, $"Режим IPSet: {ZapretInstall.IpsetModeText(mode)}");
         if (!ok) RefreshInfo();
+    }
+
+    [RelayCommand]
+    private async Task SaveYoutubeWsAsync()
+    {
+        var z = Controller.Install;
+        if (!z.IsZapret2 || !YoutubeWsModes.Contains(YoutubeWsMode)) return;
+        await GuardAsync(async () =>
+        {
+            YoutubeWsSettings.Save(z.YoutubeWsFile, YoutubeWsMode);
+            await Controller.RestartAsync();
+        }, "Режим YouTube WS сохранён");
     }
 
     [RelayCommand]
@@ -246,7 +266,9 @@ public sealed partial class SettingsViewModel(MainViewModel main) : PageViewMode
     [RelayCommand]
     private void SaveNfqwsPath()
     {
-        Settings.NfqwsPath = string.IsNullOrWhiteSpace(NfqwsPath) ? null : NfqwsPath.Trim();
+        var path = string.IsNullOrWhiteSpace(NfqwsPath) ? null : NfqwsPath.Trim();
+        if (NfqwsName == "nfqws2") Settings.Nfqws2Path = path;
+        else Settings.NfqwsPath = path;
         Settings.Save();
         RefreshInfo();
     }
@@ -257,10 +279,12 @@ public sealed partial class SettingsViewModel(MainViewModel main) : PageViewMode
         var progress = new UiProgress(s => ProgressText = s);
         await GuardAsync(async () =>
         {
-            var path = await LinuxBackend.DownloadNfqwsAsync(progress);
-            Settings.NfqwsPath = path;
+            var zapret2 = NfqwsName == "nfqws2";
+            var path = await LinuxBackend.DownloadNfqwsAsync(zapret2, progress);
+            if (zapret2) Settings.Nfqws2Path = path;
+            else Settings.NfqwsPath = path;
             Settings.Save();
-        }, "nfqws загружен");
+        }, $"{NfqwsName} загружен");
         progress.Complete();
         RefreshInfo();
     }

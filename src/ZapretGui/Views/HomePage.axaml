@@ -39,7 +39,7 @@
 
       <TextBlock Classes="SectionHeader" Text="Стратегия" />
       <ui:SettingsExpander Header="Стратегия обхода"
-                           Description="Набор параметров winws из zapret-discord-youtube. Если сайты не открываются — попробуйте другую или запустите тест стратегий."
+                           Description="Набор параметров Zapret из zapret-discord-youtube. Если сайты не открываются — попробуйте другую или запустите тест стратегий."
                            IconSource="Switch">
         <ui:SettingsExpander.Footer>
           <ComboBox ItemsSource="{Binding Strategies}" SelectedItem="{Binding SelectedStrategy}" MinWidth="240">

@@ -40,8 +40,8 @@ public sealed class GameFilterSettings
                 case "udp": if (value.Length == 0) s.Mode = "udp"; else udp = value; break;
             }
         }
-        if (tcp != null && IsValidRange(tcp)) s.TcpRange = tcp;
-        if (udp != null && IsValidRange(udp)) s.UdpRange = udp;
+        if (tcp != null && IsValidRange(tcp)) s.TcpRange = tcp.Replace(" ", "");
+        if (udp != null && IsValidRange(udp)) s.UdpRange = udp.Replace(" ", "");
         if (s.Mode is not ("all" or "tcp" or "udp")) s.Mode = "disabled";
         return s;
     }

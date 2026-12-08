@@ -17,19 +17,23 @@ public static class LinuxBackend
     public const string UnitPath = "/etc/systemd/system/zapret-gui.service";
     private const int QueueNum = 200;
 
-    public static string? FindNfqws(AppSettings settings)
+    public static string ExecutableName(bool zapret2) => zapret2 ? "nfqws2" : "nfqws";
+
+    public static string? FindNfqws(AppSettings settings, bool zapret2)
     {
-        var candidates = new List<string?>
-        {
-            settings.NfqwsPath,
-            Path.Combine(AppPaths.DataDir, "nfqws"),
-            Path.Combine(AppPaths.AppDir, "nfqws"),
-            "/opt/zapret/nfq/nfqws",
-            "/opt/zapret/binaries/linux-x86_64/nfqws",
-            "/usr/bin/nfqws",
-            "/usr/local/bin/nfqws",
-            "/usr/sbin/nfqws",
-        };
+        var name = ExecutableName(zapret2);
+        var upstream = zapret2 ? "/opt/zapret2" : "/opt/zapret";
+        string?[] candidates =
+        [
+            zapret2 ? settings.Nfqws2Path : settings.NfqwsPath,
+            Path.Combine(AppPaths.DataDir, name),
+            Path.Combine(AppPaths.AppDir, name),
+            Path.Combine(upstream, "nfq", name),
+            Path.Combine(upstream, "binaries", LinuxArchitecture(), name),
+            $"/usr/bin/{name}",
+            $"/usr/local/bin/{name}",
+            $"/usr/sbin/{name}",
+        ];
         return candidates.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));
     }
 
@@ -45,25 +49,31 @@ public static class LinuxBackend
         return result;
     }
 
-    private static string NftRules(List<string> tcp, List<string> udp)
+    private static string NftRules(List<string> tcp, List<string> udp, bool youtubeWs)
     {
         if (tcp.Count == 0) tcp = ["80", "443"];
         if (udp.Count == 0) udp = ["443"];
         var sb = new StringBuilder();
         sb.AppendLine("nft delete table inet zapretgui 2>/dev/null");
-        sb.AppendLine("nft -f - <<'NFT'");
+        sb.AppendLine("nft -f - <<'NFT' || exit 1");
         sb.AppendLine("table inet zapretgui {");
         sb.AppendLine("  chain post {");
         sb.AppendLine("    type filter hook postrouting priority mangle; policy accept;");
-        sb.AppendLine($"    meta mark and 0x40000000 == 0 tcp dport {{ {string.Join(", ", tcp)} }} ct original packets 1-6 queue num {QueueNum} bypass");
-        sb.AppendLine($"    meta mark and 0x40000000 == 0 udp dport {{ {string.Join(", ", udp)} }} ct original packets 1-6 queue num {QueueNum} bypass");
+        if (youtubeWs)
+            sb.AppendLine($"    meta mark and 0x40000000 == 0 ct direction original tcp dport 443 queue num {QueueNum} bypass");
+        sb.AppendLine($"    meta mark and 0x40000000 == 0 ct direction original tcp dport {{ {string.Join(", ", tcp)} }} ct original packets 1-6 queue num {QueueNum} bypass");
+        sb.AppendLine($"    meta mark and 0x40000000 == 0 ct direction original udp dport {{ {string.Join(", ", udp)} }} ct original packets 1-6 queue num {QueueNum} bypass");
+        sb.AppendLine("  }");
+        sb.AppendLine("  chain pre {");
+        sb.AppendLine("    type filter hook prerouting priority mangle; policy accept;");
+        sb.AppendLine($"    meta mark and 0x40000000 == 0 ct direction reply tcp sport {{ {string.Join(", ", tcp)} }} ct reply packets 1-6 queue num {QueueNum} bypass");
         sb.AppendLine("  }");
         sb.AppendLine("}");
         sb.AppendLine("NFT");
         return sb.ToString();
     }
 
-    private static string CopyDataScript(ZapretInstall z, string nfqws) => $$"""
+    private static string CopyDataScript(ZapretInstall z, string nfqws, string name) => $$"""
         set -e
         command -v nft >/dev/null 2>&1 || { echo "Не найден nft (пакет nftables)"; exit 2; }
         modprobe nfnetlink_queue 2>/dev/null || true
@@ -71,8 +81,9 @@ public static class LinuxBackend
         rm -rf {{InstallDir}}/bin {{InstallDir}}/lists
         cp -r {{Shell.QuoteSh(z.BinDir)}} {{InstallDir}}/bin
         cp -r {{Shell.QuoteSh(z.ListsDir)}} {{InstallDir}}/lists
-        cp -f {{Shell.QuoteSh(nfqws)}} {{InstallDir}}/nfqws.new && mv -f {{InstallDir}}/nfqws.new {{InstallDir}}/nfqws
-        chmod 755 {{InstallDir}} {{InstallDir}}/nfqws
+        {{(z.IsZapret2 ? $"rm -rf {InstallDir}/lua && cp -r {Shell.QuoteSh(z.LuaDir)} {InstallDir}/lua" : "")}}
+        cp -f {{Shell.QuoteSh(nfqws)}} {{InstallDir}}/{{name}}.new && mv -f {{InstallDir}}/{{name}}.new {{InstallDir}}/{{name}}
+        chmod 755 {{InstallDir}} {{InstallDir}}/{{name}}
         chmod -R a+rX {{InstallDir}}/bin {{InstallDir}}/lists
         set +e
         """;
@@ -90,24 +101,27 @@ public static class LinuxBackend
 
     public static async Task StartSessionAsync(ZapretInstall z, Strategy s, List<string> winwsArgs, string nfqws)
     {
+        var name = ExecutableName(z.IsZapret2);
+        var youtubeWs = winwsArgs.Contains("--name=GooglevideoWS");
         var (tcp, udp) = StrategyParser.ExtractWindowsFilterPorts(winwsArgs);
         var args = string.Join(" ", ToNfqwsArgs(z, winwsArgs).Select(Shell.QuoteSh));
         var session = $"""
             #!/bin/sh
-            {NftRules(tcp, udp)}
-            {InstallDir}/nfqws {args} &
+            {NftRules(tcp, udp, youtubeWs)}
+            cd {InstallDir}/bin || exit 1
+            {InstallDir}/{name} {args} &
             PID=$!
             echo $PID > {PidFile}
             wait $PID
             CODE=$?
             nft delete table inet zapretgui 2>/dev/null
             rm -f {PidFile} {StrategyFile}
-            echo "nfqws завершился (код $CODE)"
+            echo "{name} завершился (код $CODE)"
             """;
 
         var script = new StringBuilder();
         script.AppendLine(StopScript);
-        script.AppendLine(CopyDataScript(z, nfqws));
+        script.AppendLine(CopyDataScript(z, nfqws, name));
         script.AppendLine($"cat > {InstallDir}/session.sh <<'ZAPRET_EOF'");
         script.AppendLine(session.Replace("\r", ""));
         script.AppendLine("ZAPRET_EOF");
@@ -115,10 +129,10 @@ public static class LinuxBackend
         script.AppendLine($": > {SessionLog}; chmod 644 {SessionLog}");
         script.AppendLine($"nohup /bin/sh {InstallDir}/session.sh >>{SessionLog} 2>&1 &");
         script.AppendLine("sleep 1");
-        script.AppendLine($"[ -f {PidFile} ] && kill -0 $(cat {PidFile}) 2>/dev/null && echo \"nfqws запущен (PID $(cat {PidFile}))\"");
+        script.AppendLine($"[ -f {PidFile} ] && kill -0 $(cat {PidFile}) 2>/dev/null && echo \"{name} запущен (PID $(cat {PidFile}))\"");
 
         var r = await RootShell.RunAsync(script.ToString());
-        if (!r.Ok) throw new InvalidOperationException("nfqws не запустился. Подробности в консоли.");
+        if (!r.Ok) throw new InvalidOperationException($"{name} не запустился. Подробности в консоли.");
     }
 
     public static Task<ShellResult> StopSessionAsync() => RootShell.RunAsync(StopScript, log: false);
@@ -157,12 +171,15 @@ public static class LinuxBackend
 
     public static async Task InstallServiceAsync(ZapretInstall z, Strategy s, List<string> winwsArgs, string nfqws)
     {
+        var name = ExecutableName(z.IsZapret2);
+        var youtubeWs = winwsArgs.Contains("--name=GooglevideoWS");
         var (tcp, udp) = StrategyParser.ExtractWindowsFilterPorts(winwsArgs);
         var args = string.Join(" ", ToNfqwsArgs(z, winwsArgs).Select(Shell.QuoteSh));
         var service = $"""
             #!/bin/sh
-            {NftRules(tcp, udp)}
-            exec {InstallDir}/nfqws {args}
+            {NftRules(tcp, udp, youtubeWs)}
+            cd {InstallDir}/bin || exit 1
+            exec {InstallDir}/{name} {args}
             """;
         var unit = $"""
             [Unit]
@@ -183,7 +200,7 @@ public static class LinuxBackend
 
         var script = new StringBuilder();
         script.AppendLine(StopScript);
-        script.AppendLine(CopyDataScript(z, nfqws));
+        script.AppendLine(CopyDataScript(z, nfqws, name));
         script.AppendLine($"cat > {InstallDir}/service.sh <<'ZAPRET_EOF'");
         script.AppendLine(service.Replace("\r", ""));
         script.AppendLine("ZAPRET_EOF");
@@ -255,9 +272,7 @@ public static class LinuxBackend
             """);
     }
 
-    public static async Task<string> DownloadNfqwsAsync(IProgress<string>? progress = null)
-    {
-        var arch = RuntimeInformation.OSArchitecture switch
+    private static string LinuxArchitecture() => RuntimeInformation.OSArchitecture switch
         {
             Architecture.X64 => "linux-x86_64",
             Architecture.X86 => "linux-x86",
@@ -266,9 +281,14 @@ public static class LinuxBackend
             _ => throw new PlatformNotSupportedException("Неподдерживаемая архитектура"),
         };
 
+    public static async Task<string> DownloadNfqwsAsync(bool zapret2, IProgress<string>? progress = null)
+    {
+        var arch = LinuxArchitecture();
+        var name = ExecutableName(zapret2);
+        var repo = zapret2 ? "zapret2" : "zapret";
         using var http = Http.CreateClient();
-        progress?.Report("Поиск последнего релиза bol-van/zapret…");
-        var json = await http.GetStringAsync("https://api.github.com/repos/bol-van/zapret/releases/latest");
+        progress?.Report($"Поиск последнего релиза bol-van/{repo}…");
+        var json = await http.GetStringAsync($"https://api.github.com/repos/bol-van/{repo}/releases/latest");
         using var doc = JsonDocument.Parse(json);
         var asset = doc.RootElement.GetProperty("assets").EnumerateArray()
             .Select(a => (Name: a.GetProperty("name").GetString() ?? "", Url: a.GetProperty("browser_download_url").GetString() ?? ""))
@@ -280,21 +300,21 @@ public static class LinuxBackend
         await using var stream = await http.GetStreamAsync(asset.Url);
         await using var gz = new GZipStream(stream, CompressionMode.Decompress);
         using var tar = new TarReader(gz);
-        var target = Path.Combine(AppPaths.DataDir, "nfqws");
+        var target = Path.Combine(AppPaths.DataDir, name);
         while (await tar.GetNextEntryAsync() is { } entry)
         {
             if (entry.EntryType is TarEntryType.RegularFile or TarEntryType.V7RegularFile
-                && entry.Name.EndsWith($"binaries/{arch}/nfqws", StringComparison.Ordinal))
+                && entry.Name.EndsWith($"binaries/{arch}/{name}", StringComparison.Ordinal))
             {
                 await entry.ExtractToFileAsync(target, overwrite: true);
                 if (!OperatingSystem.IsWindows())
                     File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                                              UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
                                              UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-                Log.Success($"nfqws сохранён: {target}");
+                Log.Success($"{name} сохранён: {target}");
                 return target;
             }
         }
-        throw new InvalidOperationException($"В архиве нет binaries/{arch}/nfqws");
+        throw new InvalidOperationException($"В архиве нет binaries/{arch}/{name}");
     }
 }

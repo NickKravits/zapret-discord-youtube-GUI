@@ -69,10 +69,9 @@ public sealed class ZapretController
             if (state.ServiceInstalled)
             {
                 await StopProcessCoreAsync();
-                if (!string.Equals(state.ServiceStrategy, strategy.Name, StringComparison.OrdinalIgnoreCase))
+                if (state.Mode != BypassMode.Service
+                    || !string.Equals(state.ServiceStrategy, strategy.Name, StringComparison.OrdinalIgnoreCase))
                     await InstallServiceCoreAsync(strategy);
-                else if (OperatingSystem.IsWindows()) await WindowsBackend.StartServiceAsync();
-                else await LinuxBackend.ServiceControlAsync("start");
             }
             else
             {
@@ -141,7 +140,7 @@ public sealed class ZapretController
                 if (!ReferenceEquals(_process, p)) return;
                 int code;
                 try { code = p.ExitCode; } catch { code = -1; }
-                Log.Error($"winws.exe завершился (код {code}). Проверьте вывод выше.");
+                Log.Error($"{Install.WinwsName} завершился (код {code}). Проверьте вывод выше.");
                 _process = null;
                 _processStrategy = null;
                 StateChanged?.Invoke();
@@ -151,17 +150,17 @@ public sealed class ZapretController
 
             await Task.Delay(800);
             if (p.HasExited)
-                throw new InvalidOperationException($"winws.exe завершился сразу после запуска (код {p.ExitCode}). Подробности в консоли.");
+                throw new InvalidOperationException($"{Install.WinwsName} завершился сразу после запуска (код {p.ExitCode}). Подробности в консоли.");
             Log.Success($"Обход включён: «{strategy.Name}»");
         }
         else
         {
-            var nfqws = LinuxBackend.FindNfqws(_settings)
-                        ?? throw new InvalidOperationException("Не найден nfqws. Скачайте его в «Параметрах» или укажите путь.");
+            var nfqws = LinuxBackend.FindNfqws(_settings, Install.IsZapret2)
+                        ?? throw new InvalidOperationException($"Не найден {LinuxBackend.ExecutableName(Install.IsZapret2)}. Скачайте его в «Параметрах» или укажите путь.");
             _processStrategy = strategy.Name;
             await LinuxBackend.StartSessionAsync(Install, strategy, args, nfqws);
             if (!LinuxBackend.IsSessionRunning(out _))
-                throw new InvalidOperationException("nfqws завершился сразу после запуска. Подробности в консоли.");
+                throw new InvalidOperationException($"{LinuxBackend.ExecutableName(Install.IsZapret2)} завершился сразу после запуска. Подробности в консоли.");
             Log.Success($"Обход включён: «{strategy.Name}»");
         }
     }
@@ -212,8 +211,8 @@ public sealed class ZapretController
         }
         else
         {
-            var nfqws = LinuxBackend.FindNfqws(_settings)
-                        ?? throw new InvalidOperationException("Не найден nfqws. Скачайте его в «Параметрах» или укажите путь.");
+            var nfqws = LinuxBackend.FindNfqws(_settings, Install.IsZapret2)
+                        ?? throw new InvalidOperationException($"Не найден {LinuxBackend.ExecutableName(Install.IsZapret2)}. Скачайте его в «Параметрах» или укажите путь.");
             await LinuxBackend.InstallServiceAsync(Install, strategy, args, nfqws);
         }
         _settings.LastStrategy = strategy.Name;

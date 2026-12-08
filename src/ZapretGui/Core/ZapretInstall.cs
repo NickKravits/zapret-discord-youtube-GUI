@@ -10,20 +10,28 @@ public sealed partial class ZapretInstall(string root)
     public string BinDir => Path.Combine(Root, "bin");
     public string ListsDir => Path.Combine(Root, "lists");
     public string UtilsDir => Path.Combine(Root, "utils");
-    public string WinwsPath => Path.Combine(BinDir, "winws.exe");
+    public string LuaDir => Path.Combine(Root, "lua");
+    public bool IsZapret2 => Version.TryParse(LocalVersion, out var version)
+        ? version.Major >= 2
+        : File.Exists(Path.Combine(BinDir, "winws2.exe"));
+    public string WinwsName => IsZapret2 ? "winws2.exe" : "winws.exe";
+    public string WinwsPath => Path.Combine(BinDir, WinwsName);
+    public string YoutubeWsFile => Path.Combine(UtilsDir, "youtube_ws.enabled");
     public string GameFilterFile => Path.Combine(UtilsDir, "game_filter.enabled");
     public string TargetsFile => Path.Combine(UtilsDir, "targets.txt");
     public string IpsetAllFile => Path.Combine(ListsDir, ListCatalog.IpsetAll);
     public string IpsetBackupFile => IpsetAllFile + ".backup";
 
     public bool Exists =>
-        Directory.Exists(BinDir) && Directory.Exists(ListsDir) && Directory.EnumerateFiles(Root, "general*.bat").Any();
+        File.Exists(WinwsPath) && Directory.Exists(ListsDir) && (!IsZapret2 || Directory.Exists(LuaDir)) && GetStrategies().Count > 0;
 
     public IReadOnlyList<Strategy> GetStrategies()
     {
         if (!Directory.Exists(Root)) return [];
+        var executable = WinwsName;
         return Directory.EnumerateFiles(Root, "*.bat")
             .Where(f => !Path.GetFileName(f).StartsWith("service", StringComparison.OrdinalIgnoreCase))
+            .Where(f => StrategyParser.Launches(f, executable))
             .Select(f => new Strategy(Path.GetFileNameWithoutExtension(f), f))
             .OrderBy(s => NaturalKey(s.Name), StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -57,10 +65,15 @@ public sealed partial class ZapretInstall(string root)
             ["~dp0"] = Root + sep,
             ["BIN"] = BinDir + sep,
             ["LISTS"] = ListsDir + sep,
+            ["LUA"] = LuaDir + sep,
             ["GameFilter"] = gf.Combined,
             ["GameFilterTCP"] = gf.TcpPorts,
             ["GameFilterUDP"] = gf.UdpPorts,
         };
+        if (!StrategyParser.Launches(strategy.FilePath, WinwsName))
+            throw new InvalidOperationException($"Стратегия «{strategy.Name}» несовместима с {WinwsName}.");
+        if (IsZapret2)
+            YoutubeWsSettings.AddVariables(YoutubeWsFile, LuaDir, vars);
         var args = StrategyParser.Parse(strategy.FilePath, vars);
 
         if (GetIpsetMode() != IpsetMode.Any)
